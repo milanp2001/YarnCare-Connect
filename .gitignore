@@ -1,0 +1,6 @@
+*.db
+uploads/
+.venv/
+__pycache__/
+.DS_Store
+*.m4a
