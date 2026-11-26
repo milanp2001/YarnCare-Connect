@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:http/http.dart' as http;
 
+import 'voice_recorder.dart';
+
 /// Where the backend runs by default.
 /// Browser: the same computer. Android emulator: 10.0.2.2 is the host computer.
 /// A real phone needs the computer's address on the same Wi-Fi, typed on the sign-in screen.
@@ -69,6 +71,7 @@ class ApiClient {
     required String details,
     String? languageNote,
     required bool consent,
+    AudioData? audio,
   }) async {
     final request = http.MultipartRequest('POST', Uri.parse('$baseUrl/requests'))
       ..headers.addAll(_auth)
@@ -78,8 +81,41 @@ class ApiClient {
     if (languageNote != null && languageNote.isNotEmpty) {
       request.fields['language_note'] = languageNote;
     }
+    if (audio != null) {
+      request.fields['audio_type'] = audio.mimeType;
+      request.files.add(
+        http.MultipartFile.fromBytes('audio', audio.bytes, filename: audio.filename),
+      );
+    }
     final streamed = await request.send();
     final resp = await http.Response.fromStream(streamed);
+    _check(resp);
+  }
+
+  Future<AudioData> fetchAudio(int id) async {
+    final resp = await http.get(Uri.parse('$baseUrl/requests/$id/audio'), headers: _auth);
+    _check(resp);
+    return AudioData(
+      bytes: resp.bodyBytes,
+      mimeType: resp.headers['content-type'] ?? 'audio/webm',
+    );
+  }
+
+  Future<void> writeRecord(
+    int id, {
+    required String englishRecord,
+    required String interpreterNameRole,
+    required bool confirmed,
+  }) async {
+    final resp = await http.post(
+      Uri.parse('$baseUrl/requests/$id/record'),
+      headers: {..._json, ..._auth},
+      body: jsonEncode({
+        'english_record': englishRecord,
+        'interpreter_name_role': interpreterNameRole,
+        'confirmed': confirmed,
+      }),
+    );
     _check(resp);
   }
 

@@ -95,6 +95,10 @@ def init_db() -> None:
             );
             """
         )
+        # Older databases do not have the audio type column yet.
+        columns = [row["name"] for row in c.execute("PRAGMA table_info(requests)")]
+        if "audio_type" not in columns:
+            c.execute("ALTER TABLE requests ADD COLUMN audio_type TEXT")
 
 
 @asynccontextmanager
@@ -253,6 +257,7 @@ async def create_request(
     details: str = Form(...),
     consent: bool = Form(...),
     language_note: Optional[str] = Form(None),
+    audio_type: Optional[str] = Form(None),
     audio: Optional[UploadFile] = File(None),
     user: dict = Depends(current_user),
 ) -> dict:
@@ -266,11 +271,12 @@ async def create_request(
             raise HTTPException(status_code=413, detail="Audio is too large")
         audio_name = uuid.uuid4().hex + ".bin"
         (upload_dir() / audio_name).write_bytes(data)
+    stored_type = (audio_type or audio.content_type or "application/octet-stream") if audio_name else None
     with conn() as c:
         cur = c.execute(
             "INSERT INTO requests (patient_id, patient_name, details, language_note, consent, status, "
-            "audio_file, created_at) VALUES (?, ?, ?, ?, 1, 'waiting', ?, ?)",
-            (user["id"], patient_name.strip(), details.strip(), language_note, audio_name, now()),
+            "audio_file, audio_type, created_at) VALUES (?, ?, ?, ?, 1, 'waiting', ?, ?, ?)",
+            (user["id"], patient_name.strip(), details.strip(), language_note, audio_name, stored_type, now()),
         )
         audit(c, user["id"], "create_request", cur.lastrowid)
     return {"id": cur.lastrowid, "status": "waiting"}
@@ -306,7 +312,7 @@ def get_audio(request_id: int, user: dict = Depends(current_user)):
         audit(c, user["id"], "play_audio", request_id)
     if row["audio_file"] is None:
         raise HTTPException(status_code=404, detail="No audio for this request")
-    return FileResponse(upload_dir() / row["audio_file"], media_type="application/octet-stream")
+    return FileResponse(upload_dir() / row["audio_file"], media_type=row["audio_type"] or "application/octet-stream")
 
 
 @app.post("/requests/{request_id}/record")

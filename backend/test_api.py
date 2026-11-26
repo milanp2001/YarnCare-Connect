@@ -118,3 +118,15 @@ def test_10_patient_delete_removes_request_and_audio(client):
     assert client.delete(f"/requests/{request_id}", headers=p1).status_code == 200
     assert client.get(f"/requests/{request_id}", headers=p1).status_code == 404
     assert list(uploads.iterdir()) == []
+
+
+def test_11_audio_keeps_its_type_for_playback(client):
+    p1 = make_user(client, "p1", "patient")
+    interp = make_user(client, "i1", "interpreter")
+    data = {"patient_name": "Test Patient", "details": "Sore arm", "consent": "true", "audio_type": "audio/webm"}
+    files = {"audio": ("note.webm", b"fake audio bytes", "application/octet-stream")}
+    request_id = client.post("/requests", data=data, files=files, headers=p1).json()["id"]
+    resp = client.get(f"/requests/{request_id}/audio", headers=interp)
+    assert resp.status_code == 200
+    assert resp.headers["content-type"].startswith("audio/webm")
+    assert resp.content == b"fake audio bytes"

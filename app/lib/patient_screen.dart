@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
 import 'api.dart';
+import 'audio_play_button.dart';
+import 'voice_recorder.dart';
 
 // Prototype keyword list. Replace with a reviewed, tested list before real use.
 const _urgentWords = [
@@ -27,6 +29,9 @@ class _PatientScreenState extends State<PatientScreen> {
   final _name = TextEditingController();
   final _details = TextEditingController();
   final _language = TextEditingController();
+  final VoiceRecorder _voice = VoiceRecorder();
+  AudioData? _audio;
+  bool _recording = false;
   bool _consent = false;
   bool _busy = false;
   String? _error;
@@ -43,6 +48,7 @@ class _PatientScreenState extends State<PatientScreen> {
     _name.dispose();
     _details.dispose();
     _language.dispose();
+    _voice.dispose();
     super.dispose();
   }
 
@@ -72,7 +78,47 @@ class _PatientScreenState extends State<PatientScreen> {
     );
   }
 
+  Future<void> _toggleRecording() async {
+    if (_recording) {
+      try {
+        final audio = await _voice.stop();
+        if (!mounted) return;
+        setState(() {
+          _recording = false;
+          _audio = audio;
+        });
+      } catch (_) {
+        if (mounted) {
+          setState(() {
+            _recording = false;
+            _error = 'The recording failed. You can type the details instead.';
+          });
+        }
+      }
+      return;
+    }
+    try {
+      final allowed = await _voice.start();
+      if (!mounted) return;
+      if (!allowed) {
+        setState(() => _error = 'Microphone access was not allowed. You can type the details instead.');
+        return;
+      }
+      setState(() {
+        _recording = true;
+        _audio = null;
+        _error = null;
+      });
+    } catch (_) {
+      if (mounted) setState(() => _error = 'Recording is not available here. You can type the details instead.');
+    }
+  }
+
   Future<void> _submit() async {
+    if (_recording) {
+      setState(() => _error = 'Stop the recording first.');
+      return;
+    }
     if (_name.text.trim().isEmpty || _details.text.trim().isEmpty) {
       setState(() => _error = 'Add a name and a short description.');
       return;
@@ -93,11 +139,15 @@ class _PatientScreenState extends State<PatientScreen> {
         details: _details.text.trim(),
         languageNote: _language.text.trim(),
         consent: _consent,
+        audio: _audio,
       );
       _name.clear();
       _details.clear();
       _language.clear();
-      setState(() => _consent = false);
+      setState(() {
+        _consent = false;
+        _audio = null;
+      });
       await _load();
       if (urgent && mounted) {
         await _showMessage(
@@ -174,7 +224,7 @@ class _PatientScreenState extends State<PatientScreen> {
                 maxLines: 6,
                 decoration: const InputDecoration(
                   labelText: 'Why did the patient come in?',
-                  helperText: 'A family member can write this. The patient\'s own words are added by recording (next step).',
+                  helperText: 'A family member can write this.',
                   border: OutlineInputBorder(),
                 ),
               ),
@@ -186,12 +236,42 @@ class _PatientScreenState extends State<PatientScreen> {
                   border: OutlineInputBorder(),
                 ),
               ),
+              const SizedBox(height: 16),
+              Text("Patient's own words (optional)", style: textTheme.titleSmall),
+              const SizedBox(height: 4),
+              const Text(
+                'Record the patient speaking in their own language. '
+                'The app does not translate it. An interpreter will listen.',
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 12,
+                runSpacing: 8,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  FilledButton.tonalIcon(
+                    onPressed: _busy ? null : _toggleRecording,
+                    icon: Icon(_recording ? Icons.stop : Icons.mic),
+                    label: Text(
+                      _recording ? 'Stop recording' : (_audio == null ? 'Record' : 'Record again'),
+                    ),
+                  ),
+                  if (_recording) const Text('Recording...'),
+                  if (_audio != null && !_recording) ...[
+                    AudioPlayButton(loader: () async => _audio!, label: 'Play back'),
+                    TextButton(
+                      onPressed: () => setState(() => _audio = null),
+                      child: const Text('Remove recording'),
+                    ),
+                  ],
+                ],
+              ),
               CheckboxListTile(
                 contentPadding: EdgeInsets.zero,
                 controlAffinity: ListTileControlAffinity.leading,
                 value: _consent,
                 onChanged: (value) => setState(() => _consent = value ?? false),
-                title: const Text('I agree to save these details so an interpreter can help.'),
+                title: const Text('I agree to save these details and any recording so an interpreter can help.'),
               ),
               if (_error != null)
                 Padding(
@@ -211,9 +291,8 @@ class _PatientScreenState extends State<PatientScreen> {
                   child: ListTile(
                     title: Text('Request ${r['id']}: ${r['patient_name']}'),
                     subtitle: Text(
-                      r['status'] == 'waiting'
-                          ? 'Waiting for an interpreter'
-                          : '${r['record_label']}\n${r['english_record']}',
+                      '${r['has_audio'] == true ? 'Recording saved. ' : ''}'
+                      '${r['status'] == 'waiting' ? 'Waiting for an interpreter' : '${r['record_label']}\n${r['english_record']}'}',
                     ),
                     isThreeLine: r['status'] != 'waiting',
                     trailing: IconButton(
