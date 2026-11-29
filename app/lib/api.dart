@@ -82,7 +82,7 @@ class ApiClient {
       request.fields['language_note'] = languageNote;
     }
     if (audio != null) {
-      request.fields['audio_type'] = audio.mimeType;
+      request.fields['audio_type'] = audio.baseType;
       request.files.add(
         http.MultipartFile.fromBytes('audio', audio.bytes, filename: audio.filename),
       );

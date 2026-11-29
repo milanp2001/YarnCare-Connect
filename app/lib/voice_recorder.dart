@@ -13,7 +13,10 @@ class AudioData {
   final Uint8List bytes;
   final String mimeType;
 
-  String get filename => mimeType.contains('mp4') || mimeType.contains('m4a') ? 'recording.m4a' : 'recording.webm';
+  /// The type without codec details, for example audio/mp4 instead of audio/mp4;codecs=mp4a.40.2.
+  String get baseType => mimeType.split(';').first.trim();
+
+  String get filename => baseType.contains('mp4') || baseType.contains('m4a') ? 'recording.m4a' : 'recording.webm';
 }
 
 /// Records the patient's own words. It never transcribes or translates anything.

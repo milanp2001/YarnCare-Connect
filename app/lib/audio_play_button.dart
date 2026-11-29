@@ -47,10 +47,16 @@ class _AudioPlayButtonState extends State<AudioPlayButton> {
     });
     try {
       final audio = await widget.loader();
-      await _player.play(BytesSource(audio.bytes, mimeType: audio.mimeType));
+      await _player.play(BytesSource(audio.bytes, mimeType: audio.baseType));
       if (mounted) setState(() => _playing = true);
     } catch (e) {
-      if (mounted) setState(() => _error = 'Could not play this recording. ${friendlyError(e)}');
+      if (mounted) {
+        setState(() {
+          _error = e is ApiException
+              ? 'Could not load this recording. ${e.message}'
+              : 'Could not play this recording. Try recording it again.';
+        });
+      }
     } finally {
       if (mounted) setState(() => _loading = false);
     }
